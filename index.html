@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Палочки на пальцах</title>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            overflow: hidden;
+            background: black;
+        }
+        
+        #video {
+            width: 100vw;
+            height: 100vh;
+            object-fit: cover;
+            transform: scaleX(-1);
+        }
+        
+        #canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            pointer-events: none;
+        }
+        
+        #counter {
+            position: fixed;
+            top: 10px;
+            left: 10px;
+            color: white;
+            font-size: 24px;
+            background: rgba(0,0,0,0.5);
+            padding: 5px 10px;
+            border-radius: 5px;
+        }
+    </style>
+</head>
+<body>
+    <video id="video" autoplay playsinline></video>
+    <canvas id="canvas"></canvas>
+    <div id="counter">Пальцев: 0</div>
+
+    <script>
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const counter = document.getElementById('counter');
+        
+        let hands = null;
+        let camera = null;
+        
+        // Устанавливаем размеры canvas
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        
+        // Запускаем камеру
+        async function startCamera() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: 'user' }
+                });
+                video.srcObject = stream;
+                initHandTracking();
+            } catch(err) {
+                alert('Нужно разрешить камеру');
+            }
+        }
+        
+        // Инициализация отслеживания рук
+        function initHandTracking() {
+            hands = new Hands({
+                locateFile: (file) => {
+                    return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+                }
+            });
+            
+            hands.setOptions({
+                maxNumHands: 2,
+                modelComplexity: 1,
+                minDetectionConfidence: 0.7,
+                minTrackingConfidence: 0.7
+            });
+            
+            hands.onResults(onHandResults);
+            
+            camera = new Camera(video, {
+                onFrame: async () => {
+                    await hands.send({image: video});
+                }
+            });
+            
+            camera.start();
+        }
+        
+        // Обработка результатов
+        function onHandResults(results) {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            if (!results.multiHandLandmarks) {
+                counter.textContent = "Пальцев: 0";
+                return;
+            }
+            
+            let fingerCount = 0;
+            
+            // Обрабатываем каждую руку
+            results.multiHandLandmarks.forEach(landmarks => {
+                // Считаем поднятые пальцы
+                const raisedFingers = countRaisedFingers(landmarks);
+                fingerCount += raisedFingers.length;
+                
+                // Рисуем палочки на поднятых пальцах
+                raisedFingers.forEach(fingerType => {
+                    drawStick(landmarks, fingerType);
+                });
+            });
+            
+            counter.textContent = `Пальцев: ${fingerCount}`;
+        }
+        
+        // Считаем поднятые пальцы
+        function countRaisedFingers(landmarks) {
+            const raised = [];
+            
+            // Проверяем каждый палец (кроме большого)
+            if (isFingerRaised(landmarks, 8, 6, 5)) { // Указательный
+                raised.push('index');
+            }
+            if (isFingerRaised(landmarks, 12, 10, 9)) { // Средний
+                raised.push('middle');
+            }
+            if (isFingerRaised(landmarks, 16, 14, 13)) { // Безымянный
+                raised.push('ring');
+            }
+            if (isFingerRaised(landmarks, 20, 18, 17)) { // Мизинец
+                raised.push('pinky');
+            }
+            
+            return raised;
+        }
+        
+        // Проверяем, поднят ли палец
+        function isFingerRaised(landmarks, tipIdx, pipIdx, mcpIdx) {
+            const tip = landmarks[tipIdx];
+            const pip = landmarks[pipIdx];
+            const mcp = landmarks[mcpIdx];
+            
+            return tip && pip && mcp && tip.y < pip.y && tip.y < mcp.y;
+        }
+        
+        // Рисуем палочку на пальце
+        function drawStick(landmarks, fingerType) {
+            const tipIdx = {
+                'index': 8,
+                'middle': 12,
+                'ring': 16,
+                'pinky': 20
+            }[fingerType];
+            
+            const tip = landmarks[tipIdx];
+            const pip = landmarks[tipIdx - 2];
+            
+            if (!tip || !pip) return;
+            
+            const x1 = tip.x * canvas.width;
+            const y1 = tip.y * canvas.height;
+            const x2 = pip.x * canvas.width;
+            const y2 = pip.y * canvas.height;
+            
+            // Тонкая серая палочка
+            ctx.strokeStyle = '#CCCCCC';
+            ctx.lineWidth = 4;
+            ctx.lineCap = 'round';
+            
+            ctx.beginPath();
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x2, y2);
+            ctx.stroke();
+        }
+        
+        // Запускаем при загрузке
+        startCamera();
+        
+        // Обновляем размер canvas при изменении окна
+        window.addEventListener('resize', () => {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        });
+    </script>
+</body>
+</html>
